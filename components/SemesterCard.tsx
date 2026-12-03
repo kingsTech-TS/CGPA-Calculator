@@ -69,11 +69,13 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
   /** Toggle one row; Shift+click selects the whole range from the last row toggled. */
   function toggleRow(index: number, shift: boolean) {
     const id = semester.courses[index].id;
+    // Read the anchor now: the updater below runs later, after lastToggled has moved on.
+    const anchor = shift ? lastToggled.current : null;
+    const from = anchor !== null ? Math.min(anchor, index) : index;
+    const to = anchor !== null ? Math.max(anchor, index) : index;
     setSelected((prev) => {
       const next = new Set(prev);
       const on = !prev.has(id);
-      const from = shift && lastToggled.current !== null ? Math.min(lastToggled.current, index) : index;
-      const to = shift && lastToggled.current !== null ? Math.max(lastToggled.current, index) : index;
       for (let i = from; i <= to; i++) {
         const cid = semester.courses[i]?.id;
         if (!cid) continue;
