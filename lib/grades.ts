@@ -124,16 +124,18 @@ export function formatPoints(value: number): string {
 export interface Tally {
   units: number;
   points: number;
-  /** GPA rounded to 2 decimal places, the same figure shown and used for the class. */
+  /** GPA cut off (not rounded) at 2 decimal places: the same figure is shown and used for the class. */
   gpa: number | null;
 }
 
 /**
- * Round points ÷ units to 2 decimal places, halves up (3.495 → 3.50). Points are whole or quarter
- * numbers, so points × 100 is an integer and a true half is exactly representable: no float drift.
+ * Cut points ÷ units off at 2 decimal places, never rounding up (3.499 → 3.49), as schools do when
+ * deciding classes. Points are whole or quarter numbers, so points × 100 is an integer and the
+ * division is done in integers: no float drift.
  */
-function roundGpa(points: number, units: number): number {
-  return Math.round((Math.round(points * 100) / units) + 1e-9) / 100;
+function truncateGpa(points: number, units: number): number {
+  const hundredths = Math.round(points * 100);
+  return (hundredths - (hundredths % units)) / units / 100;
 }
 
 export function tallyCourses(courses: Course[], scale: GradingScale): Tally {
@@ -143,7 +145,7 @@ export function tallyCourses(courses: Course[], scale: GradingScale): Tally {
     units += c.units;
     points += c.units * gradePoints(c.grade, scale);
   }
-  return { units, points, gpa: units > 0 ? roundGpa(points, units) : null };
+  return { units, points, gpa: units > 0 ? truncateGpa(points, units) : null };
 }
 
 export function semesterGpa(semester: Semester, scale: GradingScale): Tally {
@@ -161,7 +163,7 @@ export function formatGpa(value: number | null): string {
   return value === null ? "—" : value.toFixed(2);
 }
 
-/** Degree / diploma classification. Expects the rounded GPA from a Tally. */
+/** Degree / diploma classification. Expects the cut-off GPA from a Tally. */
 export function classify(gpa: number | null, scale: GradingScale): string {
   if (gpa === null) return "No courses yet";
   return scale.classes.find((c) => gpa >= c.min)?.label ?? scale.failLabel;
