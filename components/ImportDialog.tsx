@@ -87,15 +87,24 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
         setPreview(img.previewUrl);
 
         // 1. OCR in the browser: the image never leaves the device.
-        const text = await readTextFromImage(
-          img.blob,
-          (f) => {
-            if (ctrl.signal.aborted) return;
-            setStage(f < 0.3 ? "load" : "ocr");
-            setProgress(Math.round(f * 85));
-          },
-          img.enlarge,
-        );
+        let text: string;
+        try {
+          text = await readTextFromImage(
+            img.blob,
+            (f) => {
+              if (ctrl.signal.aborted) return;
+              setStage(f < 0.3 ? "load" : "ocr");
+              setProgress(Math.round(f * 85));
+            },
+            img.enlarge,
+          );
+        } catch (ocrError) {
+          // tesseract.js rejects with plain strings; most failures are its first-use download.
+          console.error("OCR failed:", ocrError);
+          throw new Error(
+            "The text reader couldn’t start. It downloads on first use, so check your internet connection and try again.",
+          );
+        }
         if (ctrl.signal.aborted) return;
         if (text.trim().length < 10) {
           throw new Error("No readable text was found in that image. Try a sharper, well-lit, straight-on photo.");
@@ -104,14 +113,23 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
         // 2. Send only the text to be organised into courses.
         setStage("parse");
         setProgress(90);
-        const res = await fetch("/api/extract", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text }),
-          signal: ctrl.signal,
-        });
+        let res: Response;
+        try {
+          res = await fetch("/api/extract", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text }),
+            signal: ctrl.signal,
+          });
+        } catch (netError) {
+          if (ctrl.signal.aborted) return;
+          console.error("extract request failed:", netError);
+          throw new Error("Couldn’t reach the server. Check your connection and try again.");
+        }
         const body = (await res.json().catch(() => ({}))) as Partial<ExtractionResult> & { error?: string };
-        if (!res.ok || !body.semesters) throw new Error(body.error ?? "Couldn’t read that image.");
+        if (!res.ok || !body.semesters) {
+          throw new Error(body.error ?? `The server couldn’t sort the results (error ${res.status}). Please try again.`);
+        }
 
         let k = 0;
         setGroups(
@@ -140,7 +158,8 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
         setPhase("review");
       } catch (e) {
         if (ctrl.signal.aborted) return;
-        setError(e instanceof Error ? e.message : "Couldn’t read that image.");
+        if (!(e instanceof Error)) console.error("import failed:", e);
+        setError(e instanceof Error ? e.message : "Couldn’t read that image. Please try again.");
         setPhase("error");
       }
     })();

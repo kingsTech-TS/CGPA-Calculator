@@ -145,7 +145,8 @@ function parseReply(text: string) {
 function normalizeCode(code: string): string {
   const c = code.replace(/\s+/g, "").toUpperCase();
   const m = c.match(/^([A-Z]{2,4})([A-Z0-9]{3})$/);
-  if (!m || /^\d{3}$/.test(m[2])) return c;
+  // Needs at least one real digit, so words like "TOTAL" aren’t turned into codes.
+  if (!m || /^\d{3}$/.test(m[2]) || !/\d/.test(m[2])) return c;
   const LOOKALIKE: Record<string, string> = { O: "0", D: "0", Q: "0", I: "1", L: "1", Z: "2", A: "2", S: "5", G: "6", T: "7", B: "8" };
   const digits = [...m[2]].map((ch) => LOOKALIKE[ch] ?? ch).join("");
   return /^\d{3}$/.test(digits) ? m[1] + digits : c;
