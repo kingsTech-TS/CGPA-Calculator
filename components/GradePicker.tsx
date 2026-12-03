@@ -1,7 +1,8 @@
 "use client";
 
 import { motion } from "motion/react";
-import { GRADES } from "@/lib/grades";
+import { gradeRange } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import type { GradeLetter } from "@/lib/types";
 
 interface Props {
@@ -11,9 +12,14 @@ interface Props {
 }
 
 export default function GradePicker({ value, onChange, compact }: Props) {
+  const scale = useScale();
   return (
-    <div className={`grade-picker${compact ? " compact" : ""}`} role="radiogroup" aria-label="Grade">
-      {GRADES.map((g) => (
+    <div
+      className={`grade-picker${compact ? " compact" : ""}${scale.grades.length > 6 ? " many" : ""}`}
+      role="radiogroup"
+      aria-label="Grade"
+    >
+      {scale.grades.map((g) => (
         <motion.button
           key={g.letter}
           whileTap={{ scale: 0.85 }}
@@ -25,7 +31,7 @@ export default function GradePicker({ value, onChange, compact }: Props) {
           aria-checked={value === g.letter}
           className={`grade-chip grade-${g.letter}${value === g.letter ? " on" : ""}`}
           onClick={() => onChange(g.letter)}
-          title={`${g.letter} · ${g.points} points · ${g.range}%`}
+          title={`${g.letter} · ${g.points} points · ${gradeRange(g)}%`}
         >
           {g.letter}
         </motion.button>

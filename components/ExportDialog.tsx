@@ -6,6 +6,7 @@ import Modal from "./Modal";
 import { useToast } from "./Toaster";
 import PrintSheet from "./PrintSheet";
 import { formatGpa, semesterGpa } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import { downloadResultPdf } from "@/lib/pdf";
 import { loadStudent, saveStudent } from "@/lib/storage";
 import type { Semester, StudentDetails } from "@/lib/types";
@@ -23,6 +24,7 @@ export default function ExportDialog({ semesters, defaultTitle, onClose }: Props
   const [included, setIncluded] = useState<Set<string>>(() => new Set(graded.map((s) => s.id)));
   const [busy, setBusy] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const scale = useScale();
   const toast = useToast();
 
   useEffect(() => setMounted(true), []);
@@ -41,7 +43,7 @@ export default function ExportDialog({ semesters, defaultTitle, onClose }: Props
   async function download() {
     setBusy(true);
     try {
-      await downloadResultPdf(selected, student, title);
+      await downloadResultPdf(selected, student, title, scale);
       toast.success("PDF downloaded", `${selected.length} semester${selected.length === 1 ? "" : "s"} · check your downloads folder.`);
     } catch (err) {
       console.error(err);
@@ -85,7 +87,7 @@ export default function ExportDialog({ semesters, defaultTitle, onClose }: Props
                   <label key={s.id} className="check">
                     <input type="checkbox" checked={included.has(s.id)} onChange={() => toggle(s.id)} />
                     <span>{s.name}</span>
-                    <span className="mono muted">{formatGpa(semesterGpa(s).gpa)}</span>
+                    <span className="mono muted">{formatGpa(semesterGpa(s, scale).gpa)}</span>
                   </label>
                 ))}
               </div>

@@ -12,7 +12,8 @@ import { ImageIcon } from "./Icons";
 import GradebookSkeleton from "./Skeleton";
 import { useConfirm } from "./Confirm";
 import { useToast } from "./Toaster";
-import { GRADES } from "@/lib/grades";
+import { convertGrade, DEFAULT_SCALE, formatPoints, getScale, gradeRange, SCALE_LIST } from "@/lib/grades";
+import { ScaleContext } from "./ScaleContext";
 import {
   cloneSemesters,
   emptySemester,
@@ -25,15 +26,16 @@ import {
   uid,
 } from "@/lib/storage";
 import { imageFromDataTransfer } from "@/lib/image";
-import type { SavedRecord, Semester } from "@/lib/types";
+import type { GradeLetter, SavedRecord, ScaleId, Semester } from "@/lib/types";
 
 /** Content-only fingerprint (ignores ids) used to detect unsaved changes. */
-const signature = (semesters: Semester[]) =>
-  JSON.stringify(
+const signature = (semesters: Semester[], scale: ScaleId) =>
+  JSON.stringify([
+    scale,
     semesters
       .filter((s) => s.courses.length)
       .map((s) => [s.name, s.courses.map((c) => [c.code, c.title, c.units, c.grade])]),
-  );
+  ]);
 
 const rise = {
   hidden: { opacity: 0, y: -14 },
@@ -43,6 +45,7 @@ const rise = {
 export default function Calculator() {
   const [hydrated, setHydrated] = useState(false);
   const [semesters, setSemesters] = useState<Semester[]>([]);
+  const [scaleId, setScaleId] = useState<ScaleId>(DEFAULT_SCALE);
   const [activeRecordId, setActiveRecordId] = useState<string | null>(null);
   const [records, setRecords] = useState<SavedRecord[]>([]);
   const [dialog, setDialog] = useState<"save" | "records" | "export" | "import" | null>(null);
@@ -56,6 +59,7 @@ export default function Calculator() {
     const draft = loadDraft();
     const recs = loadRecords();
     setRecords(recs);
+    setScaleId(getScale(draft?.scale).id);
     if (draft?.semesters?.length) {
       setSemesters(draft.semesters);
       setActiveRecordId(recs.some((r) => r.id === draft.activeRecordId) ? draft.activeRecordId : null);
@@ -67,8 +71,8 @@ export default function Calculator() {
 
   // Autosave the working draft.
   useEffect(() => {
-    if (hydrated) saveDraft({ semesters, activeRecordId });
-  }, [semesters, activeRecordId, hydrated]);
+    if (hydrated) saveDraft({ semesters, activeRecordId, scale: scaleId });
+  }, [semesters, activeRecordId, scaleId, hydrated]);
 
   // Paste or drop a result image anywhere to import it.
   useEffect(() => {
@@ -127,9 +131,55 @@ export default function Calculator() {
   const activeRecord = records.find((r) => r.id === activeRecordId) ?? null;
   const hasCourses = semesters.some((s) => s.courses.length);
   const dirty = useMemo(
-    () => (activeRecord ? signature(activeRecord.semesters) !== signature(semesters) : hasCourses),
-    [activeRecord, semesters, hasCourses],
+    () =>
+      activeRecord
+        ? signature(activeRecord.semesters, getScale(activeRecord.scale).id) !== signature(semesters, scaleId)
+        : hasCourses,
+    [activeRecord, semesters, scaleId, hasCourses],
   );
+  const scale = getScale(scaleId);
+
+  /** Switch grading scale, converting any grade letter the new scale doesn't have. */
+  async function switchScale(id: ScaleId) {
+    if (id === scaleId) return;
+    const from = scale;
+    const to = getScale(id);
+    const changes = new Map<string, number>(); // "AB → A" -> count
+    for (const c of semesters.flatMap((s) => s.courses)) {
+      const next = convertGrade(c.grade, from, to);
+      if (next !== c.grade) {
+        const key = `${c.grade} → ${next}`;
+        changes.set(key, (changes.get(key) ?? 0) + 1);
+      }
+    }
+    if (changes.size) {
+      const n = [...changes.values()].reduce((a, b) => a + b, 0);
+      const ok = await confirm({
+        title: `Switch to ${to.name}?`,
+        message: (
+          <>
+            {n} grade{n === 1 ? "" : "s"} {n === 1 ? "doesn’t" : "don’t"} exist on this scale and will be converted
+            by score range:{" "}
+            <strong>
+              {[...changes].map(([k, count]) => (count > 1 ? `${k} (×${count})` : k)).join(", ")}
+            </strong>
+            . Check them against your result afterwards.
+          </>
+        ),
+        confirmLabel: "Switch & convert",
+        tone: "warning",
+      });
+      if (!ok) return;
+      setSemesters((prev) =>
+        prev.map((s) => ({
+          ...s,
+          courses: s.courses.map((c) => ({ ...c, grade: convertGrade(c.grade, from, to) as GradeLetter })),
+        })),
+      );
+    }
+    setScaleId(id);
+    toast.success(`Switched to ${to.name}`, hasCourses ? "GPA and class recalculated." : to.description);
+  }
 
   const closeDialog = useCallback(() => {
     setDialog(null);
@@ -199,6 +249,7 @@ export default function Calculator() {
         ...activeRecord,
         semesters: cloneSemesters(withCourses),
         kind: withCourses.length > 1 ? "cgpa" : activeRecord.kind,
+        scale: scaleId,
         updatedAt: now,
       };
       persistRecords(records.map((r) => (r.id === updated.id ? updated : r)));
@@ -211,6 +262,7 @@ export default function Calculator() {
         name: req.name,
         kind: req.kind,
         semesters: cloneSemesters(saved),
+        scale: scaleId,
         createdAt: now,
         updatedAt: now,
       };
@@ -233,9 +285,10 @@ export default function Calculator() {
       if (!ok) return;
     }
     setSemesters(cloneSemesters(r.semesters));
+    setScaleId(getScale(r.scale).id);
     setActiveRecordId(r.id);
     setDialog(null);
-    toast.info(`Continuing “${r.name}”`);
+    toast.info(`Continuing “${r.name}”`, getScale(r.scale).name);
   }
 
   async function deleteRecord(r: SavedRecord) {
@@ -268,6 +321,7 @@ export default function Calculator() {
   if (!hydrated) return <GradebookSkeleton />;
 
   return (
+    <ScaleContext.Provider value={scale}>
     <motion.div className="app" initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.06 } } }}>
       <motion.header className="topbar" variants={rise}>
         <div className="brand">
@@ -282,7 +336,7 @@ export default function Calculator() {
           </motion.span>
           <div>
             <h1>Gradebook</h1>
-            <p>GPA &amp; CGPA on the 5-point scale</p>
+            <p>GPA &amp; CGPA · {scale.short} scale</p>
           </div>
         </div>
         <nav className="top-actions">
@@ -351,6 +405,29 @@ export default function Calculator() {
             )}
           </motion.div>
         </AnimatePresence>
+        <div className="scale-switch" role="radiogroup" aria-label="Grading scale">
+          <span className="scale-switch-label">Scale</span>
+          {SCALE_LIST.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="radio"
+              aria-checked={s.id === scaleId}
+              className={s.id === scaleId ? "on" : undefined}
+              onClick={() => switchScale(s.id)}
+              title={s.description}
+            >
+              {s.id === scaleId && (
+                <motion.span
+                  layoutId="scale-pill"
+                  className="scale-pill"
+                  transition={{ type: "spring", stiffness: 500, damping: 36 }}
+                />
+              )}
+              <span className="scale-text">{s.short}</span>
+            </button>
+          ))}
+        </div>
       </motion.div>
 
       <main className="layout">
@@ -388,21 +465,42 @@ export default function Calculator() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.3, type: "spring", stiffness: 220, damping: 24 }}
           >
-            <p className="eyebrow">Grading scale</p>
-            <ul>
-              {GRADES.map((g, i) => (
-                <motion.li
-                  key={g.letter}
-                  initial={{ opacity: 0, x: 12 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.4 + i * 0.05 }}
-                >
-                  <span className={`grade-badge grade-${g.letter}`}>{g.letter}</span>
-                  <span className="mono">{g.points} pts</span>
-                  <span className="muted">{g.range}%</span>
-                </motion.li>
-              ))}
-            </ul>
+            <p className="eyebrow">Grading scale · {scale.name}</p>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={scale.id}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+              >
+                <ul>
+                  {scale.grades.map((g, i) => (
+                    <motion.li
+                      key={g.letter}
+                      initial={{ opacity: 0, x: 12 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: 0.05 + i * 0.03 }}
+                    >
+                      <span className={`grade-badge grade-${g.letter}`}>{g.letter}</span>
+                      <span className="mono">{formatPoints(g.points)} pts</span>
+                      <span className="muted">{gradeRange(g)}%</span>
+                    </motion.li>
+                  ))}
+                </ul>
+                <p className="eyebrow class-head">Classes</p>
+                <ul className="class-list">
+                  {scale.classes.map((c, i) => (
+                    <li key={c.label}>
+                      <span>{c.label}</span>
+                      <span className="mono muted">
+                        {c.min.toFixed(2)}–{(i === 0 ? scale.max : scale.classes[i - 1].min - 0.01).toFixed(2)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </motion.div>
+            </AnimatePresence>
           </motion.div>
         </div>
       </main>
@@ -472,5 +570,6 @@ export default function Calculator() {
         )}
       </AnimatePresence>
     </motion.div>
+    </ScaleContext.Provider>
   );
 }

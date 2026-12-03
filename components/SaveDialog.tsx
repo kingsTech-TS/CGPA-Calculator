@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Modal from "./Modal";
 import { cumulative, formatGpa, semesterGpa } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import type { RecordKind, SavedRecord, Semester } from "@/lib/types";
 
 export interface SaveRequest {
@@ -28,13 +29,14 @@ export default function SaveDialog({ semesters, activeRecord, onSave, onClose }:
   const [semesterId, setSemesterId] = useState<string>(graded[0]?.id ?? "");
   const [name, setName] = useState(activeRecord?.name ?? "");
   const [error, setError] = useState<string | null>(null);
+  const scale = useScale();
 
   const chosen = semesters.find((s) => s.id === semesterId);
   const preview =
     mode === "update" || kind === "cgpa"
-      ? cumulative(semesters).gpa
+      ? cumulative(semesters, scale).gpa
       : chosen
-        ? semesterGpa(chosen).gpa
+        ? semesterGpa(chosen, scale).gpa
         : null;
 
   function submit(e: React.FormEvent) {
@@ -104,7 +106,7 @@ export default function SaveDialog({ semesters, activeRecord, onSave, onClose }:
                 <select value={semesterId} onChange={(e) => setSemesterId(e.target.value)}>
                   {graded.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} — GPA {formatGpa(semesterGpa(s).gpa)}
+                      {s.name} — GPA {formatGpa(semesterGpa(s, scale).gpa)}
                     </option>
                   ))}
                 </select>

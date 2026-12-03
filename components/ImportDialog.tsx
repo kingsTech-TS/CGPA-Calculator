@@ -5,7 +5,8 @@ import { AnimatePresence, motion } from "motion/react";
 import Modal from "./Modal";
 import GradePicker from "./GradePicker";
 import { AlertIcon, CameraIcon, ImageIcon } from "./Icons";
-import { gradePoints } from "@/lib/grades";
+import { formatPoints, gradePoints, isGradeIn, type GradingScale } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import { imageFromDataTransfer, prepareImage } from "@/lib/image";
 import { readTextFromImage } from "@/lib/ocr";
 import type { ExtractionResult, GradeLetter, Semester, StudentDetails } from "@/lib/types";
@@ -53,13 +54,15 @@ const STAGE_LABEL = {
 } as const;
 type Stage = keyof typeof STAGE_LABEL;
 
-const rowValid = (r: Row) => {
+const isRowValid = (r: Row, scale: GradingScale) => {
   const u = Number(r.units);
-  return r.code.trim() !== "" && Number.isInteger(u) && u >= 1 && u <= 30 && r.grade !== null;
+  return r.code.trim() !== "" && Number.isInteger(u) && u >= 1 && u <= 30 && isGradeIn(r.grade, scale);
 };
 
 export default function ImportDialog({ file, semesters, onPickFile, onApply, onClose }: Props) {
   const [phase, setPhase] = useState<"pick" | "scanning" | "review" | "error">(file ? "scanning" : "pick");
+  const scale = useScale();
+  const rowValid = (r: Row) => isRowValid(r, scale);
   const [preview, setPreview] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [groups, setGroups] = useState<Group[]>([]);
@@ -121,7 +124,7 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
           res = await fetch("/api/extract", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text }),
+            body: JSON.stringify({ text, scale: scale.id }),
             signal: ctrl.signal,
           });
         } catch (netError) {
@@ -475,7 +478,7 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
                             />
                             <GradePicker compact value={r.grade} onChange={(gr) => updateRow(g.key, r.key, { grade: gr })} />
                             <span className="rv-pts mono">
-                              {ok ? Number(r.units) * gradePoints(r.grade!) : "—"}
+                              {ok ? formatPoints(Number(r.units) * gradePoints(r.grade!, scale)) : "—"}
                             </span>
                           </motion.div>
                         );

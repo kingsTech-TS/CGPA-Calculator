@@ -2,18 +2,20 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import AnimatedNumber from "./AnimatedNumber";
-import { classify, cumulative, formatGpa, MAX_POINTS, semesterGpa } from "@/lib/grades";
+import { classify, cumulative, formatGpa, semesterGpa } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import type { Semester } from "@/lib/types";
 
 export default function Scoreboard({ semesters }: { semesters: Semester[] }) {
-  const total = cumulative(semesters);
-  const pct = total.gpa === null ? 0 : total.gpa / MAX_POINTS;
+  const scale = useScale();
+  const total = cumulative(semesters, scale);
+  const pct = total.gpa === null ? 0 : total.gpa / scale.max;
   const r = 78;
   const circ = 2 * Math.PI * r;
   const arc = circ * 0.75; // 270° gauge
   const graded = semesters.filter((s) => s.courses.length > 0);
   const courseCount = semesters.reduce((n, s) => n + s.courses.length, 0);
-  const className = classify(total.gpa);
+  const className = classify(total.gpa, scale);
 
   return (
     <motion.aside
@@ -46,7 +48,7 @@ export default function Scoreboard({ semesters }: { semesters: Semester[] }) {
         </svg>
         <div className="dial-center">
           <AnimatedNumber className="dial-num" value={total.gpa} />
-          <span className="dial-max">of 5.00</span>
+          <span className="dial-max">of {scale.max.toFixed(2)}</span>
         </div>
       </div>
       <div className="class-wrap">
@@ -97,7 +99,7 @@ export default function Scoreboard({ semesters }: { semesters: Semester[] }) {
             <div className="bars">
               <AnimatePresence initial={false}>
                 {semesters.map((s, i) => {
-                  const g = semesterGpa(s).gpa;
+                  const g = semesterGpa(s, scale).gpa;
                   return (
                     <motion.div
                       layout
@@ -113,7 +115,7 @@ export default function Scoreboard({ semesters }: { semesters: Semester[] }) {
                         <motion.div
                           className="bar"
                           initial={{ height: 0 }}
-                          animate={{ height: `${((g ?? 0) / MAX_POINTS) * 100}%` }}
+                          animate={{ height: `${((g ?? 0) / scale.max) * 100}%` }}
                           transition={{ type: "spring", stiffness: 120, damping: 16, delay: 0.35 + i * 0.06 }}
                         />
                       </div>

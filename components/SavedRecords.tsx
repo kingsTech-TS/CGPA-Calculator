@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import AnimatedNumber from "./AnimatedNumber";
 import { CheckIcon, XIcon } from "./Icons";
-import { cumulative } from "@/lib/grades";
+import { cumulative, getScale } from "@/lib/grades";
 import type { SavedRecord } from "@/lib/types";
 
 interface Props {
@@ -92,7 +92,8 @@ export default function SavedRecords({ records, activeRecordId, onContinue, onDe
           >
             <AnimatePresence initial={false}>
               {sorted.map((r) => {
-                const t = cumulative(r.semesters);
+                const recordScale = getScale(r.scale);
+                const t = cumulative(r.semesters, recordScale);
                 const renaming = renamingId === r.id;
                 return (
                   <motion.li
@@ -105,6 +106,9 @@ export default function SavedRecords({ records, activeRecordId, onContinue, onDe
                   >
                     <div className="record-top">
                       <span className={`kind kind-${r.kind}`}>{r.kind.toUpperCase()}</span>
+                      <span className="scale-tag" title={recordScale.description}>
+                        {recordScale.short}
+                      </span>
                       {r.id === activeRecordId && <span className="open-tag">Open now</span>}
                       <AnimatedNumber className="record-gpa" value={t.gpa} />
                     </div>

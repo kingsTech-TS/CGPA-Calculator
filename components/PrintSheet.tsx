@@ -1,4 +1,5 @@
-import { classify, cumulative, formatGpa, gradePoints, semesterGpa } from "@/lib/grades";
+import { classify, cumulative, formatGpa, formatPoints, gradePoints, semesterGpa } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import type { Semester, StudentDetails } from "@/lib/types";
 
 interface Props {
@@ -8,7 +9,8 @@ interface Props {
 }
 
 export default function PrintSheet({ semesters, student, title }: Props) {
-  const total = cumulative(semesters);
+  const scale = useScale();
+  const total = cumulative(semesters, scale);
   const details: [string, string][] = [
     ["Name", student.name],
     ["Matric No.", student.matric],
@@ -42,7 +44,7 @@ export default function PrintSheet({ semesters, student, title }: Props) {
       )}
 
       {semesters.map((s) => {
-        const t = semesterGpa(s);
+        const t = semesterGpa(s, scale);
         return (
           <table className="sheet-table" key={s.id}>
             <thead>
@@ -67,7 +69,7 @@ export default function PrintSheet({ semesters, student, title }: Props) {
                   <td>{c.title || "—"}</td>
                   <td className="c">{c.units}</td>
                   <td className={`c${c.grade === "F" ? " fail" : ""}`}>{c.grade}</td>
-                  <td className="c">{c.units * gradePoints(c.grade)}</td>
+                  <td className="c">{formatPoints(c.units * gradePoints(c.grade, scale))}</td>
                 </tr>
               ))}
             </tbody>
@@ -77,7 +79,7 @@ export default function PrintSheet({ semesters, student, title }: Props) {
                 <td>Total</td>
                 <td className="c">{t.units}</td>
                 <td />
-                <td className="c">{t.points}</td>
+                <td className="c">{formatPoints(t.points)}</td>
               </tr>
             </tfoot>
           </table>
@@ -89,7 +91,7 @@ export default function PrintSheet({ semesters, student, title }: Props) {
           <span className="k">{semesters.length > 1 ? "Cumulative GPA" : "GPA"}</span>
           <span className="v big">
             {formatGpa(total.gpa)}
-            <small> / 5.00</small>
+            <small> / {scale.max.toFixed(2)}</small>
           </span>
         </div>
         <div>
@@ -98,11 +100,11 @@ export default function PrintSheet({ semesters, student, title }: Props) {
         </div>
         <div>
           <span className="k">Class</span>
-          <span className="v">{classify(total.gpa)}</span>
+          <span className="v">{classify(total.gpa, scale)}</span>
         </div>
       </section>
 
-      <footer className="sheet-foot">Generated with Gradebook · 5-point grading scale</footer>
+      <footer className="sheet-foot">Generated with Gradebook · {scale.name} grading scale</footer>
     </article>
   );
 }

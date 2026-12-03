@@ -7,7 +7,8 @@ import { CheckIcon, PencilIcon, TrashIcon, XIcon } from "./Icons";
 import AnimatedNumber from "./AnimatedNumber";
 import { useConfirm } from "./Confirm";
 import { useToast } from "./Toaster";
-import { gradePoints, MIN_SEMESTER_UNITS, semesterGpa } from "@/lib/grades";
+import { formatPoints, gradePoints, MIN_SEMESTER_UNITS, semesterGpa } from "@/lib/grades";
+import { useScale } from "./ScaleContext";
 import { uid } from "@/lib/storage";
 import type { Course, GradeLetter, Semester } from "@/lib/types";
 
@@ -52,7 +53,8 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
 
   const shake = () => animateForm(formScope.current, { x: [0, -10, 10, -6, 6, 0] }, { duration: 0.4 });
 
-  const tally = semesterGpa(semester);
+  const scale = useScale();
+  const tally = semesterGpa(semester, scale);
   const lowLoad = tally.units > 0 && tally.units < MIN_SEMESTER_UNITS;
 
   const setCourses = (courses: Course[]) => onChange({ ...semester, courses });
@@ -387,7 +389,7 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
                     <td className="c grade-cell">
                       <span className={`grade-badge grade-${c.grade}`}>{c.grade}</span>
                     </td>
-                    <td className="c mono pts-cell">{c.units * gradePoints(c.grade)}</td>
+                    <td className="c mono pts-cell">{formatPoints(c.units * gradePoints(c.grade, scale))}</td>
                     <td className="actions">
                       <button className="icon-btn" onClick={() => startEdit(c)} title="Edit course" aria-label={`Edit ${c.code}`}>
                         <PencilIcon />
@@ -409,7 +411,7 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
                 </td>
                 <td className="c mono f-units">{tally.units}</td>
                 <td className="f-gap" />
-                <td className="c mono f-pts">{tally.points}</td>
+                <td className="c mono f-pts">{formatPoints(tally.points)}</td>
                 <td className="f-gap" />
               </tr>
             </tfoot>

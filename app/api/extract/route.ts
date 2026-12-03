@@ -7,6 +7,7 @@ import {
   GatewayRateLimitError,
 } from "@ai-sdk/gateway";
 import { z } from "zod";
+import { getScale, isGradeIn, scoreToGrade, type GradingScale } from "@/lib/grades";
 import type { ExtractionResult, GradeLetter } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -38,13 +39,13 @@ function rateLimited(ip: string): boolean {
 }
 
 /* ── What the model must return (lenient: small formatting slips are coerced, not rejected) ── */
-const Grade = z.enum(["A", "B", "C", "D", "E", "F"]);
 const str = z.preprocess((v) => (v === null || v === undefined ? null : String(v)), z.string().nullable()).catch(null);
 const num = z
   .preprocess((v) => (v === null || v === undefined || v === "" ? null : Number(v)), z.number().finite().nullable())
   .catch(null);
+// Any letters here; checked against the chosen grading scale after parsing.
 const grade = z
-  .preprocess((v) => (typeof v === "string" ? v.trim().toUpperCase() || null : null), Grade.nullable())
+  .preprocess((v) => (typeof v === "string" ? v.replace(/\s+/g, "").toUpperCase() || null : null), z.string().nullable())
   .catch(null);
 
 const ResultSchema = z.object({
@@ -70,7 +71,10 @@ const ResultSchema = z.object({
   warnings: z.array(z.string()).catch([]),
 });
 
-const SYSTEM = `You receive OCR text from a photo or screenshot of a university result slip, transcript or course registration printout. Extract each course row for a GPA calculator that uses the 5-point scale.
+function systemPrompt(scale: GradingScale): string {
+  const letters = scale.grades.map((g) => g.letter);
+  const list = letters.map((l) => `"${l}"`).join(", ");
+  return `You receive OCR text from a photo or screenshot of a university or polytechnic result slip, transcript or course registration printout. Extract each course row for a GPA calculator that uses the ${scale.name} grading scale, whose grades are ${list}.
 
 The text came from OCR, so expect noise: table columns appear as runs of spaces, rows may be split or merged, and characters can be misread (O/0, I/l/1, S/5, B/8, a stray "|" from table borders). In titles, "Il" or "1l" at the end usually means the Roman numeral "II". Fix obvious misreads in course codes (letters then digits, e.g. "MTH 1O1" is "MTH 101") and in the units and grade columns. If a fix isn't obvious, use null and add a warning.
 
@@ -80,7 +84,7 @@ Rules:
 - Many results also print continuous-assessment (CA/test) and exam score columns, and blank cells simply disappear in OCR text, so count positions from the end of the row, not the start. The grade is near the end of the row, before words like "Compulsory", "Elective", "Core", "Approved", "Passed" or "Failed".
 - The total score and grade are often printed together, e.g. "72A" means score 72, grade A. OCR often misreads that final letter: "608" is 60B, "688" is 68B, "43€" is 43E, "s7C" is 57C, "T2A" is 72A. A three-character value whose first two characters are a score of 0–100 is almost always score + grade.
 - printed_grade = the grade as printed, without the score (e.g. "A", "B", "ABS", "AR", "NR"), or null if none is printed.
-- grade = that letter if it is A–F, otherwise null. If the letter can't be read but the total score can, leave grade null and put the total in score.
+- grade = that letter if it is one of ${list}, otherwise null. If the letter can't be read but the total score can, leave grade null and put the total in score.
 - Never turn a missing, absent ("ABS") or incomplete result into a score of 0 or a grade of F.
 - If a value is cut off, blurred or ambiguous, use null and add a warning rather than guessing.
 - Group courses by the semester headings shown. If there are no headings, return one semester named "Imported results".
@@ -95,7 +99,8 @@ Reply with only a JSON object, no code fences or commentary, in exactly this sha
  "semesters": [{"name": "First Semester 2023/2024",
    "courses": [{"code": "MTH 101", "title": "Elementary Mathematics I", "units": 3, "printed_grade": "A", "grade": "A", "score": 72}]}],
  "warnings": ["..."]}
-grade is one of "A","B","C","D","E","F" or null; units and score are numbers or null; title is "" if not shown.`;
+grade is one of ${list} or null; units and score are numbers or null; title is "" if not shown.`;
+}
 
 /**
  * Cut the reply down to its first complete JSON object, dropping closing brackets that don't match
@@ -157,8 +162,13 @@ function normalizeCode(code: string): string {
  * or symbol ("608" for 60B, "43€" for 43E), and the model then tends to pick the wrong column. Read
  * such cells straight from each OCR row, keyed by the row's course code.
  */
-function fusedGrades(text: string): Map<string, GradeLetter> {
-  const MISREAD: Record<string, GradeLetter> = { "8": "B", "€": "E" };
+function fusedGrades(text: string, scale: GradingScale): Map<string, GradeLetter> {
+  const MISREAD: Record<string, GradeLetter> = {};
+  if (isGradeIn("B", scale)) MISREAD["8"] = "B";
+  if (isGradeIn("E", scale)) MISREAD["€"] = "E";
+  // Longest first so "72AB" reads as AB, not A followed by junk.
+  const letters = scale.grades.map((g) => g.letter).sort((a, b) => b.length - a.length);
+  const cell = new RegExp(`^(\\d{1,3})(${[...letters, ...Object.keys(MISREAD)].join("|")})$`, "i");
   const hints = new Map<string, GradeLetter>();
   for (const line of text.split("\n")) {
     const tokens = line.trim().split(/\s+/);
@@ -166,7 +176,7 @@ function fusedGrades(text: string): Map<string, GradeLetter> {
     if (!/^[A-Z]{2,4}\d{3}$/.test(code)) continue;
     // The grade cell is the last fused token in the row (later columns are words like "Approved").
     for (let i = tokens.length - 1; i > 0; i--) {
-      const m = tokens[i].match(/^(\d{1,3})([A-Fa-f8€])$/);
+      const m = tokens[i].match(cell);
       if (!m) continue;
       const [, score, letter] = m;
       const grade = MISREAD[letter] ?? (letter.toUpperCase() as GradeLetter);
@@ -179,15 +189,6 @@ function fusedGrades(text: string): Map<string, GradeLetter> {
     }
   }
   return hints;
-}
-
-function scoreToGrade(score: number): GradeLetter {
-  if (score >= 70) return "A";
-  if (score >= 60) return "B";
-  if (score >= 50) return "C";
-  if (score >= 45) return "D";
-  if (score >= 40) return "E";
-  return "F";
 }
 
 /**
@@ -213,8 +214,10 @@ export async function POST(request: Request) {
   }
 
   let text: string;
+  let scale: GradingScale;
   try {
-    const body = (await request.json()) as { text?: unknown };
+    const body = (await request.json()) as { text?: unknown; scale?: unknown };
+    scale = getScale(typeof body.scale === "string" ? body.scale : null);
     if (typeof body.text !== "string") return json({ error: "Missing the text read from the image." }, 400);
     // Long runs of spaces mark table columns; three are enough and cut the prompt to about a third.
     text = body.text.replace(/[ \t]{3,}/g, "   ").trim();
@@ -235,7 +238,7 @@ export async function POST(request: Request) {
     for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
       const result = await generateText({
         model: MODEL,
-        system: SYSTEM,
+        system: systemPrompt(scale),
         // Transcribing a table needs no deliberation: without reasoning the reply takes ~10s, with it
         // the free model can run past the time limit.
         reasoning: "none",
@@ -261,7 +264,7 @@ export async function POST(request: Request) {
     }
 
     const skipped: string[] = [];
-    const hints = fusedGrades(text);
+    const hints = fusedGrades(text, scale);
     const out: ExtractionResult = {
       warnings: [...parsed.warnings],
       student: Object.fromEntries(
@@ -273,19 +276,19 @@ export async function POST(request: Request) {
           courses: s.courses
             .filter((c) => c.code.trim())
             .filter((c) => {
-              // Rows graded outside A–F don't count towards the GPA. Only skip clear non-A–F codes (ABS, AR, NR, INC, I, P…). A score printed with the grade
-              // ("72A") or an OCR-garbled grade ("s7C") is kept.
+              // Rows graded outside the scale (ABS, AR, NR, INC, I, P…) don't count towards the GPA, so
+              // skip them. A score printed with the grade ("72A") or an OCR-garbled grade ("s7C") is kept.
               const printed = (c.printed_grade?.trim().toUpperCase() ?? "").replace(/^\d{1,3}\s*(?=[A-Z])/, "");
-              if (!/^[A-Z]{1,4}$/.test(printed) || /^[A-F]$/.test(printed)) return true;
+              if (!/^[A-Z]{1,4}$/.test(printed) || isGradeIn(printed, scale)) return true;
               skipped.push(`${c.code.trim()} (${c.printed_grade?.trim()})`);
               return false;
             })
             .map((c) => {
               const code = normalizeCode(c.code);
               // A fused "score+grade" cell found in the OCR row itself beats the model's reading.
-              let grade = hints.get(code) ?? c.grade;
+              let grade: GradeLetter | null = hints.get(code) ?? (isGradeIn(c.grade, scale) ? c.grade : null);
               if (!grade && c.score !== null && c.score >= 0 && c.score <= 100) {
-                grade = scoreToGrade(c.score);
+                grade = scoreToGrade(c.score, scale);
               }
               const units =
                 c.units !== null && Number.isFinite(c.units) && c.units >= 1 && c.units <= 30
@@ -305,7 +308,9 @@ export async function POST(request: Request) {
     if (skipped.length) {
       // Replace the model's own notes about these rows with one consistent message.
       out.warnings = out.warnings.filter((w) => !skipped.some((k) => w.includes(k.split(" (")[0])));
-      out.warnings.push(`Skipped ${skipped.join(", ")}: the grade isn’t A–F, so it doesn’t count towards the GPA.`);
+      out.warnings.push(
+        `Skipped ${skipped.join(", ")}: that isn’t a grade on the ${scale.short} scale, so it doesn’t count towards the GPA.`,
+      );
     }
     if (!out.semesters.length) {
       return json({ error: "No course rows could be read from that image. Try a sharper, straight-on photo." }, 422);

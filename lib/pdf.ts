@@ -1,5 +1,5 @@
 import type { Semester, StudentDetails } from "./types";
-import { classify, cumulative, formatGpa, gradePoints, semesterGpa } from "./grades";
+import { classify, cumulative, formatGpa, formatPoints, gradePoints, semesterGpa, type GradingScale } from "./grades";
 
 const INK: [number, number, number] = [29, 27, 22];
 const ACCENT: [number, number, number] = [200, 68, 22];
@@ -10,6 +10,7 @@ export async function downloadResultPdf(
   semesters: Semester[],
   student: StudentDetails,
   title: string,
+  scale: GradingScale,
 ) {
   const { jsPDF } = await import("jspdf");
   const autoTable = (await import("jspdf-autotable")).default;
@@ -73,7 +74,7 @@ export async function downloadResultPdf(
 
   // Semesters
   for (const sem of semesters) {
-    const tally = semesterGpa(sem);
+    const tally = semesterGpa(sem, scale);
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
@@ -89,9 +90,9 @@ export async function downloadResultPdf(
         c.title || "—",
         String(c.units),
         c.grade,
-        String(c.units * gradePoints(c.grade)),
+        formatPoints(c.units * gradePoints(c.grade, scale)),
       ]),
-      foot: [["", "Total", String(tally.units), "", String(tally.points)]],
+      foot: [["", "Total", String(tally.units), "", formatPoints(tally.points)]],
       theme: "plain",
       styles: { font: "helvetica", fontSize: 9.5, textColor: INK, cellPadding: 5 },
       headStyles: { fillColor: PAPER, textColor: INK, fontStyle: "bold" },
@@ -134,7 +135,7 @@ export async function downloadResultPdf(
   }
 
   // Summary block
-  const total = cumulative(semesters);
+  const total = cumulative(semesters, scale);
   const pageH = doc.internal.pageSize.getHeight();
   if (y + 90 > pageH - margin) {
     doc.addPage();
@@ -158,11 +159,11 @@ export async function downloadResultPdf(
   doc.setTextColor(...INK);
   doc.setFontSize(16);
   doc.text(String(total.units), margin + 190, y + 52);
-  doc.text(classify(total.gpa), margin + 300, y + 52);
+  doc.text(classify(total.gpa, scale), margin + 300, y + 52);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(...MUTED);
-  doc.text("/ 5.00", margin + 16 + gpaWidth + 6, y + 56);
+  doc.text(`/ ${scale.max.toFixed(2)}`, margin + 16 + gpaWidth + 6, y + 56);
 
   // Footer on every page
   const pages = doc.getNumberOfPages();
@@ -170,7 +171,7 @@ export async function downloadResultPdf(
     doc.setPage(i);
     doc.setFontSize(8);
     doc.setTextColor(...MUTED);
-    doc.text("Generated with Gradebook · 5-point grading scale", margin, pageH - 24);
+    doc.text(`Generated with Gradebook · ${scale.name} grading scale`, margin, pageH - 24);
     doc.text(`Page ${i} of ${pages}`, pageW - margin, pageH - 24, { align: "right" });
   }
 

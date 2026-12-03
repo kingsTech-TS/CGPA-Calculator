@@ -21,6 +21,10 @@
   --g-D: #c8681c;
   --g-E: #b84a2a;
   --g-F: #a3241a;
+  /* Polytechnic in-between grades sit between their neighbours */
+  --g-AB: #3f6d4d;
+  --g-BC: #82843a;
+  --g-CD: #be7a1c;
 }
 
 * {
@@ -528,6 +532,9 @@ button:disabled {
 .grade-D { --g: var(--g-D); }
 .grade-E { --g: var(--g-E); }
 .grade-F { --g: var(--g-F); }
+.grade-AB { --g: var(--g-AB); }
+.grade-BC { --g: var(--g-BC); }
+.grade-CD { --g: var(--g-CD); }
 .grade-badge {
   background: var(--g);
 }
@@ -565,6 +572,87 @@ button:disabled {
   border-radius: 7px;
   border-width: 1.5px;
   font-size: 0.8rem;
+}
+/* Polytechnic: nine grades, some two letters wide */
+.grade-picker.many {
+  flex-wrap: wrap;
+}
+.grade-picker.many .grade-chip {
+  width: auto;
+  min-width: 40px;
+  padding: 0 6px;
+}
+.grade-picker.many.compact {
+  gap: 2px;
+}
+.grade-picker.many.compact .grade-chip {
+  min-width: 26px;
+  width: auto;
+  padding: 0 3px;
+  font-size: 0.72rem;
+}
+.grade-badge.grade-AB,
+.grade-badge.grade-BC,
+.grade-badge.grade-CD {
+  font-size: 0.7rem;
+  letter-spacing: -0.04em;
+}
+
+/* Grading-scale switch (status strip) */
+.scale-switch {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+}
+.scale-switch-label {
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 0 8px 0 10px;
+}
+.scale-switch button {
+  position: relative;
+  border: 0;
+  background: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.scale-switch button:hover:not(.on) {
+  color: var(--ink);
+  background: var(--paper-2);
+}
+.scale-switch button.on {
+  color: var(--paper);
+}
+.scale-pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--ink);
+}
+.scale-text {
+  position: relative;
+}
+.scale-tag {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  color: var(--ink-2);
+  white-space: nowrap;
 }
 
 /* Add form */
@@ -828,6 +916,17 @@ button:disabled {
   width: 24px;
   height: 24px;
   font-size: 0.75rem;
+}
+.scale-card .grade-badge.grade-AB,
+.scale-card .grade-badge.grade-BC,
+.scale-card .grade-badge.grade-CD {
+  font-size: 0.62rem;
+}
+.scale-card .class-head {
+  margin-top: 16px;
+}
+.scale-card .class-list li {
+  grid-template-columns: 1fr auto;
 }
 
 /* ───────── Modals & drawer ───────── */
@@ -1998,6 +2097,18 @@ kbd {
 }
 
 @media (max-width: 640px) {
+  .scale-switch {
+    margin-left: 0;
+    width: 100%;
+  }
+  .scale-switch-label {
+    display: none;
+  }
+  .scale-switch button {
+    flex: 1;
+    padding: 7px 4px;
+    font-size: 0.76rem;
+  }
   .toaster {
     left: 12px;
     right: 12px;
