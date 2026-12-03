@@ -97,13 +97,43 @@ Reply with only a JSON object, no code fences or commentary, in exactly this sha
  "warnings": ["..."]}
 grade is one of "A","B","C","D","E","F" or null; units and score are numbers or null; title is "" if not shown.`;
 
+/**
+ * Cut the reply down to its first complete JSON object, dropping closing brackets that don't match
+ * (the free model sometimes ends with an extra one, like `"]]}"}`).
+ */
+function repairJson(text: string): string {
+  const start = text.indexOf("{");
+  if (start < 0) return text;
+  const stack: string[] = [];
+  let out = "";
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (ch === "\\") out += text[++i] ?? "";
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") stack.push(ch === "{" ? "}" : "]");
+    else if (ch === "}" || ch === "]") {
+      if (stack[stack.length - 1] !== ch) continue; // stray closer
+      stack.pop();
+      out += ch;
+      if (!stack.length) return out;
+      continue;
+    }
+    out += ch;
+  }
+  return out + stack.reverse().join(""); // close anything left open
+}
+
 /** Pull the JSON object out of a reply that may be wrapped in code fences or chatter. */
 function parseReply(text: string) {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
+  if (!text.includes("{")) return null;
   try {
-    const result = ResultSchema.safeParse(JSON.parse(text.slice(start, end + 1)));
+    const result = ResultSchema.safeParse(JSON.parse(repairJson(text)));
     if (!result.success) console.error("extract: reply didn't match schema", result.error.issues.slice(0, 3));
     return result.success ? result.data : null;
   } catch (error) {
