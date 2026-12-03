@@ -457,9 +457,9 @@ button:disabled {
   cursor: pointer;
   vertical-align: middle;
 }
-.ledger tbody tr.selected,
-.ledger tbody tr.selected:hover {
-  background: var(--accent-soft);
+/* !important: the row's entry animation leaves an inline background colour on the <tr>. */
+.ledger tbody tr.selected {
+  background: var(--accent-soft) !important;
 }
 .sel-bar {
   overflow: hidden;
