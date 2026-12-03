@@ -43,6 +43,9 @@ interface Props {
   onClose: () => void;
 }
 
+/** The server names a group this when the image had no semester heading. */
+const FALLBACK_NAME = "Imported results";
+
 const STAGE_LABEL = {
   load: "Getting the text reader ready…",
   ocr: "Reading the text in your image…",
@@ -131,14 +134,28 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
           throw new Error(body.error ?? `The server couldn’t sort the results (error ${res.status}). Please try again.`);
         }
 
+        // Default destination for each imported group: a semester with the same printed heading,
+        // else the next empty semester (e.g. one the user just added), else a new semester.
+        // "Imported results" is the name used when the image had no heading, so it never matches.
+        const used = new Set<string>();
+        const pickTarget = (name: string) => {
+          const key = name.trim().toLowerCase();
+          const sameName =
+            key && key !== FALLBACK_NAME.toLowerCase()
+              ? semesters.find((x) => !used.has(x.id) && x.name.trim().toLowerCase() === key)
+              : undefined;
+          const target = sameName ?? semesters.find((x) => !used.has(x.id) && x.courses.length === 0);
+          if (target) used.add(target.id);
+          return target?.id ?? "new";
+        };
+
         let k = 0;
         setGroups(
           body.semesters.map((s) => {
-            const match = semesters.find((x) => x.name.trim().toLowerCase() === s.name.trim().toLowerCase());
             return {
               key: k++,
               name: s.name,
-              target: match?.id ?? "new",
+              target: pickTarget(s.name),
               rows: s.courses.map((c) => {
                 const row: Row = {
                   key: k++,
@@ -411,6 +428,7 @@ export default function ImportDialog({ file, semesters, onPickFile, onApply, onC
                         {semesters.map((s) => (
                           <option key={s.id} value={s.id}>
                             Add to {s.name || "Untitled semester"}
+                            {s.courses.length === 0 ? " (empty)" : ""}
                           </option>
                         ))}
                       </select>

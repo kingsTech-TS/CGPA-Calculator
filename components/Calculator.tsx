@@ -143,15 +143,14 @@ export default function Calculator() {
         const courses = g.courses.map((c) => ({ ...c, id: uid() }));
         const existing = g.target !== "new" ? next.find((s) => s.id === g.target) : undefined;
         if (existing) {
-          next = next.map((s) => (s.id === existing.id ? { ...s, courses: [...s.courses, ...courses] } : s));
+          // An empty semester still called "Semester N" takes the heading printed on the result.
+          const rename =
+            existing.courses.length === 0 && /^Semester \d+$/.test(existing.name.trim()) && g.name !== "Imported results";
+          next = next.map((s) =>
+            s.id === existing.id ? { ...s, name: rename ? g.name : s.name, courses: [...s.courses, ...courses] } : s,
+          );
         } else {
-          // Fill an untouched empty semester first instead of leaving it dangling.
-          const blank = next.find((s) => s.courses.length === 0 && /^Semester \d+$/.test(s.name));
-          if (blank) {
-            next = next.map((s) => (s.id === blank.id ? { ...s, name: g.name, courses } : s));
-          } else {
-            next.push({ id: uid(), name: g.name, courses });
-          }
+          next.push({ id: uid(), name: g.name, courses });
         }
       }
       return next;

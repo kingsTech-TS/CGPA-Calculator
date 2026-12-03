@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useAnimate } from "motion/react";
 import GradePicker from "./GradePicker";
 import { CheckIcon, PencilIcon, TrashIcon, XIcon } from "./Icons";
@@ -42,6 +42,9 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
   const [editingId, setEditingId] = useState<string | null>(null);
   const [edit, setEdit] = useState<CourseForm>(blankForm);
   const [editError, setEditError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const lastToggled = useRef<number | null>(null);
+  const selectAllRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLInputElement>(null);
   const [formScope, animateForm] = useAnimate<HTMLFormElement>();
   const confirm = useConfirm();
@@ -53,6 +56,63 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
   const lowLoad = tally.units > 0 && tally.units < MIN_SEMESTER_UNITS;
 
   const setCourses = (courses: Course[]) => onChange({ ...semester, courses });
+
+  // Only count ids that still exist (courses can be removed by other actions).
+  const selectedCourses = semester.courses.filter((c) => selected.has(c.id));
+  const nSelected = selectedCourses.length;
+  const allSelected = nSelected > 0 && nSelected === semester.courses.length;
+
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = nSelected > 0 && !allSelected;
+  }, [nSelected, allSelected]);
+
+  /** Toggle one row; Shift+click selects the whole range from the last row toggled. */
+  function toggleRow(index: number, shift: boolean) {
+    const id = semester.courses[index].id;
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const on = !prev.has(id);
+      const from = shift && lastToggled.current !== null ? Math.min(lastToggled.current, index) : index;
+      const to = shift && lastToggled.current !== null ? Math.max(lastToggled.current, index) : index;
+      for (let i = from; i <= to; i++) {
+        const cid = semester.courses[i]?.id;
+        if (!cid) continue;
+        if (on) next.add(cid);
+        else next.delete(cid);
+      }
+      return next;
+    });
+    lastToggled.current = index;
+  }
+
+  function toggleAll() {
+    setSelected(allSelected ? new Set() : new Set(semester.courses.map((c) => c.id)));
+    lastToggled.current = null;
+  }
+
+  async function deleteSelected() {
+    const doomed = selectedCourses;
+    const n = doomed.length;
+    if (!n) return;
+    const shown = doomed.slice(0, 6).map((c) => c.code);
+    const ok = await confirm({
+      title: `Delete ${n} course${n === 1 ? "" : "s"}?`,
+      message: (
+        <>
+          <strong>{shown.join(", ")}</strong>
+          {n > shown.length ? ` and ${n - shown.length} more` : ""} will be removed from {semester.name}.
+        </>
+      ),
+      confirmLabel: `Delete ${n} course${n === 1 ? "" : "s"}`,
+    });
+    if (!ok) return;
+    const ids = new Set(doomed.map((c) => c.id));
+    if (editingId && ids.has(editingId)) setEditingId(null);
+    setCourses(semester.courses.filter((c) => !ids.has(c.id)));
+    setSelected(new Set());
+    lastToggled.current = null;
+    toast.info(`Deleted ${n} course${n === 1 ? "" : "s"}`, semester.name);
+  }
 
   function addCourse(e: React.FormEvent) {
     e.preventDefault();
@@ -132,6 +192,7 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
     });
     if (!ok) return;
     setEditingId(null);
+    setSelected(new Set());
     setCourses([]);
     toast.info(`Cleared ${n} course${n === 1 ? "" : "s"} from ${semester.name}`);
   }
@@ -186,11 +247,57 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
         </div>
       </header>
 
+      <AnimatePresence initial={false}>
+        {nSelected > 0 && (
+          <motion.div
+            className="sel-bar"
+            role="toolbar"
+            aria-label="Selected courses"
+            initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+            animate={{ opacity: 1, height: "auto", marginBottom: 10 }}
+            exit={{ opacity: 0, height: 0, marginBottom: 0 }}
+            transition={{ type: "spring", stiffness: 420, damping: 34 }}
+          >
+            <div className="sel-bar-inner">
+              <span className="sel-count">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.b
+                    key={nSelected}
+                    initial={{ y: 10, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: -10, opacity: 0 }}
+                  >
+                    {nSelected}
+                  </motion.b>
+                </AnimatePresence>{" "}
+                selected
+              </span>
+              <button className="link-btn" onClick={() => setSelected(new Set())}>
+                Clear
+              </button>
+              <button className="btn small danger" onClick={deleteSelected}>
+                <TrashIcon /> Delete {nSelected}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {semester.courses.length > 0 ? (
         <div className="table-wrap">
           <table className="ledger">
             <thead>
               <tr>
+                <th className="sel">
+                  <input
+                    ref={selectAllRef}
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleAll}
+                    aria-label={allSelected ? "Deselect all courses" : "Select all courses"}
+                    title={allSelected ? "Deselect all" : "Select all"}
+                  />
+                </th>
                 <th>Code</th>
                 <th>Title</th>
                 <th className="c">Units</th>
@@ -201,7 +308,7 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
             </thead>
             <tbody>
               <AnimatePresence initial={false}>
-              {semester.courses.map((c) =>
+              {semester.courses.map((c, i) =>
                 editingId === c.id ? (
                   <motion.tr
                     key={c.id}
@@ -210,6 +317,7 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0, x: 40 }}
                   >
+                    <td className="sel" />
                     <td className="e-code">
                       <input
                         autoFocus
@@ -255,12 +363,22 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
                 ) : (
                   <motion.tr
                     key={c.id}
+                    className={selected.has(c.id) ? "selected" : undefined}
                     layout="position"
                     initial={{ opacity: 0, x: -24, backgroundColor: "rgba(224,165,38,0.35)" }}
                     animate={{ opacity: 1, x: 0, backgroundColor: "rgba(224,165,38,0)" }}
                     exit={{ opacity: 0, x: 60, transition: { duration: 0.2 } }}
                     transition={{ type: "spring", stiffness: 380, damping: 30, backgroundColor: { duration: 1.2 } }}
                   >
+                    <td className="sel">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(c.id)}
+                        onChange={() => {}}
+                        onClick={(e) => toggleRow(i, e.shiftKey)}
+                        aria-label={`Select ${c.code}`}
+                      />
+                    </td>
                     <td className="code">{c.code}</td>
                     <td className="title">{c.title || <span className="muted">—</span>}</td>
                     <td className="c mono units-cell">{c.units}</td>
@@ -283,6 +401,7 @@ export default function SemesterCard({ semester, index, canRemove, onChange, onR
             </tbody>
             <tfoot>
               <tr>
+                <td className="f-gap" />
                 <td colSpan={2} className="f-count">
                   {semester.courses.length} course{semester.courses.length === 1 ? "" : "s"}
                 </td>
